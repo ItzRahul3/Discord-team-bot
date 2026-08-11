@@ -203,10 +203,22 @@ export class TeamService {
     const safeName = toChannelSafeName(newName);
 
     await Promise.all([
-      guild.roles.fetch(team.roleId).then((r) => r?.setName(newName)),
-      guild.channels.fetch(team.categoryId).then((c) => c?.setName(newName)),
-      guild.channels.fetch(team.textChannelId).then((c) => c && "setName" in c && c.setName(`${safeName}-chat`)),
-      guild.channels.fetch(team.voiceChannelId).then((c) => c && "setName" in c && c.setName(`${safeName}-voice`)),
+      (async () => {
+        const r = await guild.roles.fetch(team.roleId);
+        await r?.setName(newName);
+      })(),
+      (async () => {
+        const c = await guild.channels.fetch(team.categoryId);
+        await c?.setName(newName);
+      })(),
+      (async () => {
+        const c = await guild.channels.fetch(team.textChannelId);
+        if (c && "setName" in c) await c.setName(`${safeName}-chat`);
+      })(),
+      (async () => {
+        const c = await guild.channels.fetch(team.voiceChannelId);
+        if (c && "setName" in c) await c.setName(`${safeName}-voice`);
+      })(),
     ]);
 
     return prisma.team.update({
