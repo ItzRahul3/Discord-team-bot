@@ -10,30 +10,12 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum TeamStatus {
-  ACTIVE
-  DELETED
-}
-
-enum TeamRole {
-  LEADER
-  MEMBER
-}
-
-enum InviteStatus {
-  PENDING
-  ACCEPTED
-  DECLINED
-  EXPIRED
-  CANCELLED
-}
-
-enum TicketStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  CLOSED
-}
+// NOTE: SQLite does not support native enums, so these are plain Strings.
+// Allowed values are enforced in application code (see src/services/*):
+//   TeamStatus:   ACTIVE | DELETED
+//   TeamRole:     LEADER | MEMBER
+//   InviteStatus: PENDING | ACCEPTED | DECLINED | EXPIRED | CANCELLED
+//   TicketStatus: PENDING | APPROVED | REJECTED | CLOSED
 
 model Team {
   id                  String   @id @default(cuid())
@@ -47,7 +29,7 @@ model Team {
   textChannelId       String
   voiceChannelId      String
   points              Int      @default(0)
-  status              TeamStatus @default(ACTIVE)
+  status              String   @default("ACTIVE")
   createdBy           String
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -62,7 +44,7 @@ model TeamMember {
   teamId          String
   discordId       String   @unique // enforces: 1 user = 1 team membership globally
   mcUsername      String
-  role            TeamRole @default(MEMBER)
+  role            String   @default("MEMBER")
   joinedAt        DateTime @default(now())
 
   team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -85,7 +67,7 @@ model TeamInvite {
   inviterDiscordId  String
   inviteeDiscordId  String
   mcUsername        String
-  status            InviteStatus @default(PENDING)
+  status            String       @default("PENDING")
   createdAt         DateTime     @default(now())
   expiresAt         DateTime
   respondedAt       DateTime?
@@ -117,7 +99,7 @@ model Ticket {
   channelId       String       @unique
   requesterId     String
   mcUsername      String
-  status          TicketStatus @default(PENDING)
+  status          String       @default("PENDING")
   handledBy       String?
   createdAt       DateTime     @default(now())
   handledAt       DateTime?

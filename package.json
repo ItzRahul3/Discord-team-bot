@@ -10,8 +10,7 @@
     "deploy-commands": "ts-node src/deploy-commands.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
-    "prisma:migrate:dev": "prisma migrate dev",
-    "postinstall": "prisma generate && tsc && prisma migrate deploy"
+    "prisma:migrate:dev": "prisma migrate dev"
   },
   "author": "rahul_3553",
   "license": "MIT",
