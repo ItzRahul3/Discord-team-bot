@@ -66,6 +66,7 @@ export class TeamService {
       name: teamName,
       color: color as `#${string}`,
       mentionable: true,
+      hoist: true,
       reason: `Team created by ${createdBy}`,
     });
 
@@ -151,7 +152,7 @@ export class TeamService {
 
     let role = await guild.roles.fetch(team.roleId).catch(() => null);
     if (!role) {
-      role = await guild.roles.create({ name: team.name, color: team.color as `#${string}`, mentionable: true });
+      role = await guild.roles.create({ name: team.name, color: team.color as `#${string}`, mentionable: true, hoist: true });
       updates.roleId = role.id;
     }
 
