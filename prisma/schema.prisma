@@ -1,0 +1,138 @@
+// Yakuza Teams - Database Schema
+// Default: SQLite (zero-setup). Swap provider to "postgresql" + DATABASE_URL for scale.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum TeamStatus {
+  ACTIVE
+  DELETED
+}
+
+enum TeamRole {
+  LEADER
+  MEMBER
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+
+enum TicketStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
+model Team {
+  id                  String   @id @default(cuid())
+  name                String   @unique
+  nameLower           String   @unique // for case-insensitive uniqueness/search
+  color               String
+  leaderDiscordId     String   @unique // one leader = one team (enforces user can lead only 1 team)
+  leaderMcUsername    String
+  roleId              String
+  categoryId          String
+  textChannelId       String
+  voiceChannelId      String
+  points              Int      @default(0)
+  status              TeamStatus @default(ACTIVE)
+  createdBy           String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  members             TeamMember[]
+  invites             TeamInvite[]
+  pointLogs           PointLog[]
+}
+
+model TeamMember {
+  id              String   @id @default(cuid())
+  teamId          String
+  discordId       String   @unique // enforces: 1 user = 1 team membership globally
+  mcUsername      String
+  role            TeamRole @default(MEMBER)
+  joinedAt        DateTime @default(now())
+
+  team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+}
+
+model TeamCreatePermission {
+  id                 String    @id @default(cuid())
+  discordId          String    @unique
+  grantedBy          String
+  grantedAt          DateTime  @default(now())
+  expiresAt          DateTime?
+  used                Boolean  @default(false) // consumed once team is created
+}
+
+model TeamInvite {
+  id                String       @id @default(cuid())
+  teamId            String
+  inviterDiscordId  String
+  inviteeDiscordId  String
+  mcUsername        String
+  status            InviteStatus @default(PENDING)
+  createdAt         DateTime     @default(now())
+  expiresAt         DateTime
+  respondedAt       DateTime?
+
+  team              Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([inviteeDiscordId, status])
+  @@index([teamId])
+}
+
+model PointLog {
+  id            String   @id @default(cuid())
+  teamId        String
+  adminId       String
+  action        String   // ADD | REMOVE | SET
+  amount        Int
+  oldPoints     Int
+  newPoints     Int
+  reason        String
+  createdAt     DateTime @default(now())
+
+  team          Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+}
+
+model Ticket {
+  id              String       @id @default(cuid())
+  channelId       String       @unique
+  requesterId     String
+  mcUsername      String
+  status          TicketStatus @default(PENDING)
+  handledBy       String?
+  createdAt       DateTime     @default(now())
+  handledAt       DateTime?
+
+  @@index([requesterId, status])
+}
+
+model GuildConfig {
+  id                    String   @id @default("singleton")
+  adminRoleId           String?
+  superAdminRoleId      String?
+  teamLogChannelId      String?
+  ticketCategoryId      String?
+  ticketPanelChannelId  String?
+  maxTeamMembers        Int      @default(20)
+  inviteExpiryHours     Int      @default(24)
+  updatedAt             DateTime @updatedAt
+}
