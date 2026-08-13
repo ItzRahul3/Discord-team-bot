@@ -130,8 +130,17 @@ export class LeaderboardService {
     const lines = top.map((team, i) => {
       const rank = ranks[i];
       const pointsLabel = team.points === 1 ? "Point" : "Points";
+      // Team name always shows here regardless of points (0 included) — only a
+      // missing team for a slot (see the padding below) gets the "--" placeholder.
       return `${rankEmoji(rank)}  **${ordinal(rank)}** — **${team.name}** — ${team.points} ${pointsLabel}`;
     });
+
+    // Always render exactly TOP_N slots. If fewer than TOP_N teams exist,
+    // pad the remaining ranks with a "--" placeholder line instead of just
+    // omitting them, so the leaderboard always shows a full 1st-10th list.
+    for (let rank = top.length + 1; rank <= TOP_N; rank++) {
+      lines.push(`${rankEmoji(rank)}  **${ordinal(rank)}** — --`);
+    }
 
     embed.setDescription(lines.join("\n\n"));
     embed.setFooter({ text: `${teams.length} team${teams.length === 1 ? "" : "s"} competing • ${BRAND.FOOTER}` });
