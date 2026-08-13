@@ -21,6 +21,7 @@ import { baseEmbed, errorEmbed, successEmbed } from "../utils/embeds";
 import { isValidMinecraftUsername, isValidTeamName, pickRandomColor } from "../utils/validation";
 import { AuditLogService } from "./AuditLogService";
 import { TeamService } from "./TeamService";
+import { LeaderboardService } from "./LeaderboardService";
 import { logger } from "../utils/logger";
 
 export class TicketService {
@@ -224,6 +225,10 @@ export class TicketService {
       });
       await AuditLogService.log(guild, AuditLogService.teamCreated(createdTeam.name, `<@${ticket.requesterId}>`, createdTeam.color));
       logger.info("Ticket resolved with automatic team creation", { ticketId, teamId: createdTeam.id });
+
+      // New team joins the standings at 0 points — keep the auto leaderboard in sync,
+      // same as the manual /team create path does.
+      LeaderboardService.refresh(guild).catch((err) => logger.error("Leaderboard refresh failed after ticket auto team creation", { err }));
       return;
     }
 

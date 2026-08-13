@@ -29,6 +29,7 @@ model Team {
   textChannelId       String
   voiceChannelId      String
   points              Int      @default(0)
+  pointsUpdatedAt     DateTime @default(now()) // bumped only by PointService — used for leaderboard tie-breaks, so a rename/color change never reshuffles ranking
   status              String   @default("ACTIVE")
   bannedReason        String?
   bannedBy            String?
@@ -67,6 +68,7 @@ model TeamCreatePermission {
 model TeamInvite {
   id                String       @id @default(cuid())
   teamId            String
+  guildId           String       @default("")
   inviterDiscordId  String
   inviteeDiscordId  String
   mcUsername        String

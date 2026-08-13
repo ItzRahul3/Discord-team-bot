@@ -19,7 +19,7 @@ export class PointService {
         throw new Error(`INSUFFICIENT_POINTS:${oldPoints}`);
       }
 
-      const updated = await tx.team.update({ where: { id: teamId }, data: { points: newPoints } });
+      const updated = await tx.team.update({ where: { id: teamId }, data: { points: newPoints, pointsUpdatedAt: new Date() } });
 
       await tx.pointLog.create({
         data: { teamId, adminId, action, amount, oldPoints, newPoints, reason },
@@ -32,7 +32,15 @@ export class PointService {
   static async getLeaderboard() {
     return prisma.team.findMany({
       where: { status: "ACTIVE" },
-      orderBy: [{ points: "desc" }, { createdAt: "asc" }], // tie-break: earlier created team ranks higher
+      // Tie-break on equal points: whichever team's points last changed earlier
+      // (pointsUpdatedAt asc) ranks first — i.e. "reached this total first" wins
+      // the tie. Brand-new teams that never had a point change share
+      // pointsUpdatedAt === createdAt, so createdAt asc as the final tiebreak
+      // naturally covers "everyone at 0 — earlier-created team ranks first"
+      // without needing a special case. Deliberately NOT using the generic
+      // `updatedAt` field here — that also bumps on rename/color-change, which
+      // would incorrectly reshuffle tied teams that never actually changed points.
+      orderBy: [{ points: "desc" }, { pointsUpdatedAt: "asc" }, { createdAt: "asc" }],
       include: { _count: { select: { members: true } } },
     });
   }

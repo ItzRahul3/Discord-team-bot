@@ -17,6 +17,7 @@ import { handleTransfer } from "./transfer";
 import { handleRepair } from "./repair";
 import { handleUsername } from "./username";
 import { handleBan, handleUnban } from "./ban";
+import { handleAddMember } from "./addmember";
 
 const data = new SlashCommandBuilder()
   .setName("team")
@@ -24,10 +25,11 @@ const data = new SlashCommandBuilder()
   .addSubcommand((sub) =>
     sub
       .setName("create")
-      .setDescription("Create a new team (requires approved permission)")
+      .setDescription("Create a new team (requires approved permission — admins can create on someone's behalf)")
       .addStringOption((o) => o.setName("name").setDescription("Team name").setRequired(true))
       .addStringOption((o) => o.setName("color").setDescription("Hex (#FF0000) or a color name like red, blue, teal").setRequired(true))
-      .addStringOption((o) => o.setName("minecraft_username").setDescription("Your Minecraft username").setRequired(true)),
+      .addStringOption((o) => o.setName("minecraft_username").setDescription("Leader's Minecraft username").setRequired(true))
+      .addUserOption((o) => o.setName("leader").setDescription("Admin only: create this team for another user, who becomes leader").setRequired(false)),
   )
   .addSubcommand((sub) =>
     sub
@@ -137,6 +139,14 @@ const data = new SlashCommandBuilder()
       .setDescription("Update a Minecraft username (yours, or a member's if you're admin)")
       .addStringOption((o) => o.setName("new_username").setDescription("New Minecraft username").setRequired(true))
       .addUserOption((o) => o.setName("user").setDescription("Member to update (admin only)").setRequired(false)),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("addmember")
+      .setDescription("Admin: add a member directly to a team, no DM invite needed")
+      .addStringOption((o) => o.setName("team").setDescription("Team name").setRequired(true))
+      .addUserOption((o) => o.setName("member").setDescription("Discord user to add").setRequired(true))
+      .addStringOption((o) => o.setName("minecraft_username").setDescription("Their Minecraft username").setRequired(true)),
   );
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -183,6 +193,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       return handleRepair(interaction);
     case "username":
       return handleUsername(interaction);
+    case "addmember":
+      return handleAddMember(interaction);
   }
 }
 

@@ -1,10 +1,9 @@
 /**
- * Shared "competition ranking" (1224) logic: teams tied on points share the same
- * rank, and the next distinct rank skips ahead to reflect how many teams are
- * ahead of it (e.g. two teams tied for 1st -> next team is 3rd, not 2nd).
- *
- * This is used by BOTH the auto-updating leaderboard embed and the /team
- * leaderboard command so ranking is always displayed consistently.
+ * Shared ranking logic for the leaderboard: since the underlying query
+ * (PointService.getLeaderboard) already fully tie-breaks equal-points teams by
+ * pointsUpdatedAt then createdAt, the sort order is already a strict, unique
+ * ordering — so rank is simply each team's 1-based position in that list.
+ * No two teams ever share the same rank, and equal points never produces a tie.
  */
 
 const MEDALS: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
@@ -18,25 +17,9 @@ const NUMBER_EMOJIS: Record<number, string> = {
   10: "🔟",
 };
 
-/**
- * Computes a competition rank (1224 style) for a list already sorted by
- * points descending (ties broken however the caller likes, e.g. createdAt).
- * Returns an array of ranks parallel to the input array.
- */
-export function computeRanks(teams: { points: number }[]): number[] {
-  const ranks: number[] = [];
-  let currentRank = 0;
-  let prevPoints: number | null = null;
-
-  teams.forEach((team, index) => {
-    if (prevPoints === null || team.points !== prevPoints) {
-      currentRank = index + 1;
-    }
-    ranks.push(currentRank);
-    prevPoints = team.points;
-  });
-
-  return ranks;
+/** Sequential 1-based rank for each team, in the order given (already sorted by getLeaderboard). */
+export function computeRanks(teams: unknown[]): number[] {
+  return teams.map((_, index) => index + 1);
 }
 
 /** "1st", "2nd", "3rd", "4th", "11th", "21st", etc. */

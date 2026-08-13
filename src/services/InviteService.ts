@@ -5,6 +5,7 @@ import { env } from "../config/env";
 export class InviteService {
   static async createInvite(opts: {
     teamId: string;
+    guildId: string;
     inviterDiscordId: string;
     inviteeDiscordId: string;
     mcUsername: string;
@@ -16,6 +17,7 @@ export class InviteService {
     return prisma.teamInvite.create({
       data: {
         teamId: opts.teamId,
+        guildId: opts.guildId,
         inviterDiscordId: opts.inviterDiscordId,
         inviteeDiscordId: opts.inviteeDiscordId,
         mcUsername: opts.mcUsername,

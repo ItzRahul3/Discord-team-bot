@@ -30,8 +30,24 @@ export async function handleButtonInteraction(interaction: ButtonInteraction): P
 
 async function handleInviteAccept(interaction: ButtonInteraction, inviteId: string) {
   await interaction.deferUpdate();
-  const guild = interaction.client.guilds.cache.first(); // single-guild bot; see README for multi-guild notes
-  if (!guild) return;
+
+  // Look up which guild this invite belongs to BEFORE touching guild-scoped APIs —
+  // a bot in more than one server can't safely assume guilds.cache.first() is the
+  // right one (that caused "Unknown Member" errors when the bot joined a 2nd guild).
+  const inviteRecord = await prisma.teamInvite.findUnique({ where: { id: inviteId }, select: { guildId: true } });
+  if (!inviteRecord?.guildId) {
+    await interaction.editReply({
+      embeds: [errorEmbed("Invite Outdated", "This invitation predates a bot update and can't be resolved automatically. Please ask to be invited again.")],
+      components: [],
+    });
+    return;
+  }
+
+  const guild = await interaction.client.guilds.fetch(inviteRecord.guildId).catch(() => null);
+  if (!guild) {
+    await interaction.editReply({ embeds: [errorEmbed("Server Not Found", "I'm no longer in the server this invite was sent from.")], components: [] });
+    return;
+  }
 
   try {
     const invite = await InviteService.acceptInvite(guild, inviteId);

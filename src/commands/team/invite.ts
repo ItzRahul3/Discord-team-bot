@@ -46,6 +46,7 @@ export async function handleInvite(interaction: ChatInputCommandInteraction): Pr
 
   const invite = await InviteService.createInvite({
     teamId: inviterMembership.teamId,
+    guildId: interaction.guild!.id,
     inviterDiscordId: inviter.id,
     inviteeDiscordId: targetUser.id,
     mcUsername,
