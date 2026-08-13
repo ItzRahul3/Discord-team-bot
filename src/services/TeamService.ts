@@ -3,6 +3,7 @@ import {
   Guild,
   PermissionFlagsBits,
   OverwriteResolvable,
+  Role,
 } from "discord.js";
 import { prisma, getGuildConfig } from "../database/client";
 import { env } from "../config/env";
@@ -47,6 +48,26 @@ export class TeamService {
   }
 
   /**
+   * Moves a team role to sit directly under the bot's own highest role — i.e. the
+   * top of the hierarchy, just below the bot. Discord won't let a bot set a role's
+   * position at or above its own highest role, so we clamp to (botHighest - 1).
+   * Silently skipped (with a warning log) if the bot lacks Manage Roles or the
+   * reposition otherwise fails — team creation should never hard-fail over this.
+   */
+  private static async positionRoleBelowBot(guild: Guild, role: Role): Promise<void> {
+    try {
+      const botMember = await guild.members.fetchMe();
+      const botHighest = botMember.roles.highest.position;
+      const targetPosition = Math.max(1, botHighest - 1);
+      if (role.position !== targetPosition) {
+        await role.setPosition(targetPosition);
+      }
+    } catch (err) {
+      logger.warn("Could not move team role under the bot's role — check bot role hierarchy/permissions", { err, roleId: role.id });
+    }
+  }
+
+  /**
    * Full team creation: Discord role + category + text/voice channels, then DB record.
    * If DB write fails after Discord resources are made, we roll back the Discord side
    * so we never end up with orphaned channels/roles.
@@ -69,6 +90,7 @@ export class TeamService {
       hoist: true,
       reason: `Team created by ${createdBy}`,
     });
+    await this.positionRoleBelowBot(guild, role);
 
     let category, textChannel, voiceChannel;
     try {
@@ -153,6 +175,7 @@ export class TeamService {
     let role = await guild.roles.fetch(team.roleId).catch(() => null);
     if (!role) {
       role = await guild.roles.create({ name: team.name, color: team.color as `#${string}`, mentionable: true, hoist: true });
+      await this.positionRoleBelowBot(guild, role);
       updates.roleId = role.id;
     }
 
@@ -233,5 +256,46 @@ export class TeamService {
     const role = await guild.roles.fetch(team.roleId);
     await role?.setColor(color as `#${string}`);
     return prisma.team.update({ where: { id: teamId }, data: { color } });
+  }
+
+  /** Locks/unlocks a team's channels for its own role: no chat, no voice — used by ban/unban. */
+  private static async setChannelRestriction(
+    guild: Guild,
+    team: { roleId: string; categoryId: string; textChannelId: string; voiceChannelId: string },
+    restricted: boolean,
+  ): Promise<void> {
+    const channelIds = [team.categoryId, team.textChannelId, team.voiceChannelId];
+    for (const channelId of channelIds) {
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel || !("permissionOverwrites" in channel)) continue;
+      await channel.permissionOverwrites
+        .edit(team.roleId, {
+          SendMessages: !restricted,
+          AddReactions: !restricted,
+          Connect: !restricted,
+          Speak: !restricted,
+        })
+        .catch((err: unknown) => logger.error("Failed to update channel restriction", { err, channelId, restricted }));
+    }
+  }
+
+  /** Bans a team: locks their text/voice channels (view-only) and pulls them off the leaderboard. */
+  static async banTeam(guild: Guild, teamId: string, adminId: string, reason: string) {
+    const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
+    await this.setChannelRestriction(guild, team, true);
+    return prisma.team.update({
+      where: { id: teamId },
+      data: { status: "BANNED", bannedReason: reason, bannedBy: adminId, bannedAt: new Date() },
+    });
+  }
+
+  /** Reverses a ban: restores channel access and returns the team to the active leaderboard. */
+  static async unbanTeam(guild: Guild, teamId: string) {
+    const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
+    await this.setChannelRestriction(guild, team, false);
+    return prisma.team.update({
+      where: { id: teamId },
+      data: { status: "ACTIVE", bannedReason: null, bannedBy: null, bannedAt: null },
+    });
   }
 }

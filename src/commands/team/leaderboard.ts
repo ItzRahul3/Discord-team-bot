@@ -1,18 +1,24 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction } from "discord.js";
 import { PointService } from "../../services/PointService";
 import { baseEmbed, errorEmbed } from "../../utils/embeds";
+import { computeRanks, ordinal, rankEmoji } from "../../utils/ranking";
 
 const PAGE_SIZE = 10;
-const MEDALS = ["🥇", "🥈", "🥉"];
 
-function buildPageEmbed(teams: Awaited<ReturnType<typeof PointService.getLeaderboard>>, page: number, totalPages: number) {
+function buildPageEmbed(
+  teams: Awaited<ReturnType<typeof PointService.getLeaderboard>>,
+  ranks: number[],
+  page: number,
+  totalPages: number,
+) {
   const embed = baseEmbed().setTitle("🏆 Team Leaderboard");
-  const slice = teams.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+  const start = page * PAGE_SIZE;
+  const slice = teams.slice(start, start + PAGE_SIZE);
 
   slice.forEach((team, i) => {
-    const rank = page * PAGE_SIZE + i;
-    const label = MEDALS[rank] ?? `${rank + 1}️⃣`;
-    embed.addFields({ name: `${label} ${team.name}`, value: `${team.points} Points`, inline: false });
+    const rank = ranks[start + i];
+    const pointsLabel = team.points === 1 ? "Point" : "Points";
+    embed.addFields({ name: `${rankEmoji(rank)} ${ordinal(rank)} — ${team.name}`, value: `${team.points} ${pointsLabel}`, inline: false });
   });
 
   if (totalPages > 1) embed.setFooter({ text: `Page ${page + 1}/${totalPages}` });
@@ -26,6 +32,9 @@ export async function handleLeaderboard(interaction: ChatInputCommandInteraction
     return;
   }
 
+  // Same tie-aware "1224" ranking used by the auto-updating leaderboard channel embed.
+  const ranks = computeRanks(teams);
+
   const totalPages = Math.max(1, Math.ceil(teams.length / PAGE_SIZE));
   let page = 0;
 
@@ -36,7 +45,7 @@ export async function handleLeaderboard(interaction: ChatInputCommandInteraction
     );
 
   const message = await interaction.reply({
-    embeds: [buildPageEmbed(teams, page, totalPages)],
+    embeds: [buildPageEmbed(teams, ranks, page, totalPages)],
     components: totalPages > 1 ? [buildRow()] : [],
     fetchReply: true,
   });
@@ -51,7 +60,7 @@ export async function handleLeaderboard(interaction: ChatInputCommandInteraction
     }
     if (btn.customId === "lb_prev") page = Math.max(0, page - 1);
     if (btn.customId === "lb_next") page = Math.min(totalPages - 1, page + 1);
-    await btn.update({ embeds: [buildPageEmbed(teams, page, totalPages)], components: [buildRow()] });
+    await btn.update({ embeds: [buildPageEmbed(teams, ranks, page, totalPages)], components: [buildRow()] });
   });
 
   collector.on("end", async () => {

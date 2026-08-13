@@ -1,9 +1,10 @@
 import { ChatInputCommandInteraction } from "discord.js";
 import { prisma } from "../../database/client";
 import { errorEmbed, successEmbed } from "../../utils/embeds";
-import { isValidHexColor, isValidMinecraftUsername, isValidTeamName } from "../../utils/validation";
+import { resolveColor, isValidMinecraftUsername, isValidTeamName } from "../../utils/validation";
 import { TeamService } from "../../services/TeamService";
 import { AuditLogService } from "../../services/AuditLogService";
+import { LeaderboardService } from "../../services/LeaderboardService";
 import { logger } from "../../utils/logger";
 
 export async function handleCreate(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -12,7 +13,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
   const userId = interaction.user.id;
 
   const name = interaction.options.getString("name", true).trim();
-  const color = interaction.options.getString("color", true).trim();
+  const colorInput = interaction.options.getString("color", true).trim();
   const mcUsername = interaction.options.getString("minecraft_username", true).trim();
 
   // --- Validation ---
@@ -21,8 +22,11 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
     await interaction.editReply({ embeds: [errorEmbed("Invalid Team Name", nameCheck.reason)] });
     return;
   }
-  if (!isValidHexColor(color)) {
-    await interaction.editReply({ embeds: [errorEmbed("Invalid Color", "Please use a valid HEX color, e.g. `#FF0000`.")] });
+  const color = resolveColor(colorInput);
+  if (!color) {
+    await interaction.editReply({
+      embeds: [errorEmbed("Invalid Color", "Use a HEX color like `#FF0000`, or a common color name like `red`, `blue`, `teal`.")],
+    });
     return;
   }
   if (!isValidMinecraftUsername(mcUsername)) {
@@ -93,6 +97,9 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
     });
 
     await AuditLogService.log(guild, AuditLogService.teamCreated(team.name, `<@${userId}>`, color));
+
+    // New team joins the standings at 0 points — keep the auto leaderboard in sync.
+    LeaderboardService.refresh(guild).catch((err) => logger.error("Leaderboard refresh failed after team creation", { err }));
   } catch (err) {
     logger.error("Team creation failed", { err });
     await interaction.editReply({

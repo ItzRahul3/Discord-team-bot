@@ -4,6 +4,7 @@ import { TeamService } from "../services/TeamService";
 import { prisma } from "../database/client";
 import { errorEmbed, successEmbed, baseEmbed } from "../utils/embeds";
 import { AuditLogService } from "../services/AuditLogService";
+import { LeaderboardService } from "../services/LeaderboardService";
 import { isAdmin } from "../permissions/checks";
 import { logger } from "../utils/logger";
 
@@ -95,6 +96,9 @@ async function handleDeleteConfirm(interaction: ButtonInteraction, teamId: strin
   await TeamService.deleteTeam(guild, teamId);
   await interaction.editReply({ embeds: [successEmbed("Team Deleted", `**${team.name}** has been permanently deleted.`)], components: [] });
   await AuditLogService.log(guild, AuditLogService.teamDeleted(team.name, `<@${interaction.user.id}>`));
+
+  // Deleted team must drop off the auto leaderboard immediately.
+  LeaderboardService.refresh(guild).catch((err) => logger.error("Leaderboard refresh failed after team deletion", { err }));
 }
 
 async function handleLeaveConfirm(interaction: ButtonInteraction, teamId: string) {

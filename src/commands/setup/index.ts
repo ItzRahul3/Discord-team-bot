@@ -4,6 +4,7 @@ import { prisma, getGuildConfig } from "../../database/client";
 import { errorEmbed, successEmbed, baseEmbed } from "../../utils/embeds";
 import { isAdmin } from "../../permissions/checks";
 import { TicketService } from "../../services/TicketService";
+import { LeaderboardService } from "../../services/LeaderboardService";
 
 const REQUIRED_PERMISSIONS = [
   PermissionFlagsBits.ManageRoles,
@@ -37,6 +38,13 @@ const data = new SlashCommandBuilder()
       .addChannelOption((o) => o.setName("panel_channel").setDescription("Where the panel message is posted").addChannelTypes(ChannelType.GuildText).setRequired(true))
       .addChannelOption((o) => o.setName("ticket_category").setDescription("Category new ticket channels go under").addChannelTypes(ChannelType.GuildCategory).setRequired(false)),
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName("leaderboard")
+      .setDescription("Set the channel for the auto-updating team leaderboard")
+      .addChannelOption((o) => o.setName("channel").setDescription("Leaderboard channel").addChannelTypes(ChannelType.GuildText).setRequired(true)),
+  )
+  .addSubcommand((sub) => sub.setName("leaderboard-off").setDescription("Disable the auto-updating team leaderboard"))
   .addSubcommand((sub) => sub.setName("check").setDescription("Check the bot's current permissions in this server"));
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -98,6 +106,29 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await TicketService.postPanel(guild, panelChannel.id);
     await interaction.reply({ embeds: [successEmbed("Ticket Panel Posted", `Panel posted in <#${panelChannel.id}>.`)], ephemeral: true });
+    return;
+  }
+
+  if (sub === "leaderboard") {
+    const channel = interaction.options.getChannel("channel", true);
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+      await LeaderboardService.setupChannel(guild, channel.id);
+      await interaction.editReply({
+        embeds: [successEmbed("Leaderboard Channel Set", `The team leaderboard will now be kept up to date in <#${channel.id}>.`)],
+      });
+    } catch (err) {
+      await interaction.editReply({
+        embeds: [errorEmbed("Couldn't Post Leaderboard", "Make sure I can view, send messages, and read message history in that channel, then try again.")],
+      });
+    }
+    return;
+  }
+
+  if (sub === "leaderboard-off") {
+    await LeaderboardService.disable();
+    await interaction.reply({ embeds: [successEmbed("Leaderboard Disabled", "The auto-updating team leaderboard has been turned off.")], ephemeral: true });
     return;
   }
 }

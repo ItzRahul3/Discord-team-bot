@@ -16,6 +16,7 @@ import { handleColor } from "./color";
 import { handleTransfer } from "./transfer";
 import { handleRepair } from "./repair";
 import { handleUsername } from "./username";
+import { handleBan, handleUnban } from "./ban";
 
 const data = new SlashCommandBuilder()
   .setName("team")
@@ -25,7 +26,7 @@ const data = new SlashCommandBuilder()
       .setName("create")
       .setDescription("Create a new team (requires approved permission)")
       .addStringOption((o) => o.setName("name").setDescription("Team name").setRequired(true))
-      .addStringOption((o) => o.setName("color").setDescription("Hex color, e.g. #FF0000").setRequired(true))
+      .addStringOption((o) => o.setName("color").setDescription("Hex (#FF0000) or a color name like red, blue, teal").setRequired(true))
       .addStringOption((o) => o.setName("minecraft_username").setDescription("Your Minecraft username").setRequired(true)),
   )
   .addSubcommand((sub) =>
@@ -103,7 +104,20 @@ const data = new SlashCommandBuilder()
       .setName("color")
       .setDescription("Admin: change a team's color")
       .addStringOption((o) => o.setName("team").setDescription("Team name").setRequired(true))
-      .addStringOption((o) => o.setName("color").setDescription("Hex color, e.g. #00FF00").setRequired(true)),
+      .addStringOption((o) => o.setName("color").setDescription("Hex (#00FF00) or a color name like red, blue, teal").setRequired(true)),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("ban")
+      .setDescription("Admin: ban a team (locks their channels, removes them from the leaderboard)")
+      .addStringOption((o) => o.setName("team").setDescription("Team name").setRequired(true))
+      .addStringOption((o) => o.setName("reason").setDescription("Reason for the ban").setRequired(true)),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("unban")
+      .setDescription("Admin: unban a team, restoring their channel access")
+      .addStringOption((o) => o.setName("team").setDescription("Team name").setRequired(true)),
   )
   .addSubcommand((sub) =>
     sub
@@ -155,6 +169,10 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       return handleSearch(interaction);
     case "delete":
       return handleDelete(interaction);
+    case "ban":
+      return handleBan(interaction);
+    case "unban":
+      return handleUnban(interaction);
     case "rename":
       return handleRename(interaction);
     case "color":

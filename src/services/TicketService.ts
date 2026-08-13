@@ -18,8 +18,9 @@ type ModalCapableInteraction = ButtonInteraction | ChatInputCommandInteraction;
 import { prisma, getGuildConfig } from "../database/client";
 import { env } from "../config/env";
 import { baseEmbed, errorEmbed, successEmbed } from "../utils/embeds";
-import { isValidMinecraftUsername } from "../utils/validation";
+import { isValidMinecraftUsername, isValidTeamName, pickRandomColor } from "../utils/validation";
 import { AuditLogService } from "./AuditLogService";
+import { TeamService } from "./TeamService";
 import { logger } from "../utils/logger";
 
 export class TicketService {
@@ -40,6 +41,15 @@ export class TicketService {
       .addComponents(
         new ActionRowBuilder<TextInputBuilder>().addComponents(
           new TextInputBuilder()
+            .setCustomId("team_name")
+            .setLabel("Desired Team Name")
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(2)
+            .setMaxLength(32)
+            .setRequired(true),
+        ),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
             .setCustomId("mc_username")
             .setLabel("Your Minecraft Username")
             .setStyle(TextInputStyle.Short)
@@ -54,8 +64,14 @@ export class TicketService {
 
   static async handleModalSubmit(interaction: ModalSubmitInteraction): Promise<void> {
     if (interaction.customId !== "ticket_mc_username_modal") return;
+    const teamName = interaction.fields.getTextInputValue("team_name").trim();
     const mcUsername = interaction.fields.getTextInputValue("mc_username").trim();
 
+    const nameCheck = isValidTeamName(teamName);
+    if (!nameCheck.ok) {
+      await interaction.reply({ embeds: [errorEmbed("Invalid Team Name", nameCheck.reason)], ephemeral: true });
+      return;
+    }
     if (!isValidMinecraftUsername(mcUsername)) {
       await interaction.reply({
         embeds: [errorEmbed("Invalid Username", "Must be 3-16 characters: letters, numbers, underscores only.")],
@@ -65,6 +81,27 @@ export class TicketService {
     }
 
     await interaction.deferReply({ ephemeral: true });
+    const userId = interaction.user.id;
+
+    // Catch obvious dead-ends up front so we don't open a ticket that can never be auto-approved.
+    const [duplicate, existingLeaderTeam, existingMembership] = await Promise.all([
+      prisma.team.findUnique({ where: { nameLower: teamName.toLowerCase() } }),
+      prisma.team.findUnique({ where: { leaderDiscordId: userId } }),
+      prisma.teamMember.findUnique({ where: { discordId: userId } }),
+    ]);
+    if (duplicate) {
+      await interaction.editReply({ embeds: [errorEmbed("Team Name Taken", `A team named **${teamName}** already exists. Try again with a different name.`)] });
+      return;
+    }
+    if (existingLeaderTeam) {
+      await interaction.editReply({ embeds: [errorEmbed("Already a Leader", "You already lead a team.")] });
+      return;
+    }
+    if (existingMembership) {
+      await interaction.editReply({ embeds: [errorEmbed("Already in a Team", "You're already a member of another team.")] });
+      return;
+    }
+
     const guild = interaction.guild!;
     const config = await getGuildConfig();
     const categoryId = config.ticketCategoryId || env.TICKET_CATEGORY_ID || undefined;
@@ -76,7 +113,7 @@ export class TicketService {
       permissionOverwrites: [
         { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
         {
-          id: interaction.user.id,
+          id: userId,
           allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
         },
         {
@@ -90,7 +127,7 @@ export class TicketService {
     });
 
     const ticket = await prisma.ticket.create({
-      data: { channelId: channel.id, requesterId: interaction.user.id, mcUsername },
+      data: { channelId: channel.id, requesterId: userId, teamName, mcUsername },
     });
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -99,12 +136,14 @@ export class TicketService {
     );
 
     await channel.send({
-      content: `<@${interaction.user.id}>`,
+      content: `<@${userId}>`,
       embeds: [
         baseEmbed()
           .setTitle("Team Creation Request")
+          .setDescription("Approving this will **automatically** create the team's role, category, text channel, and voice channel.")
           .addFields(
-            { name: "User", value: `<@${interaction.user.id}>`, inline: true },
+            { name: "User", value: `<@${userId}>`, inline: true },
+            { name: "Team Name", value: teamName, inline: true },
             { name: "Minecraft Username", value: mcUsername, inline: true },
             { name: "Status", value: "Pending", inline: true },
           ),
@@ -127,33 +166,87 @@ export class TicketService {
       data: { status: approve ? "APPROVED" : "REJECTED", handledBy: interaction.user.id, handledAt: new Date() },
     });
 
-    if (approve) {
-      await prisma.teamCreatePermission.upsert({
-        where: { discordId: ticket.requesterId },
-        create: { discordId: ticket.requesterId, grantedBy: interaction.user.id },
-        update: { grantedBy: interaction.user.id, grantedAt: new Date(), used: false, expiresAt: null },
+    if (!approve) {
+      await interaction.update({
+        embeds: [baseEmbed().setTitle("❌ Team Creation Request Rejected").setDescription(`<@${ticket.requesterId}>'s request was rejected.`)],
+        components: [],
       });
+      await AuditLogService.log(interaction.guild!, AuditLogService.permissionDecision(`<@${ticket.requesterId}>`, false, `<@${interaction.user.id}>`));
+      logger.info("Ticket resolved", { ticketId, approve });
+      return;
     }
+
+    // --- Approval path: try to auto-create the team's role + category + channels right away. ---
+    const guild = interaction.guild!;
+    let failureReason: string | null = null;
+
+    if (!ticket.teamName) {
+      failureReason = "No team name was captured for this request.";
+    } else {
+      const [duplicate, existingLeaderTeam, existingMembership] = await Promise.all([
+        prisma.team.findUnique({ where: { nameLower: ticket.teamName.toLowerCase() } }),
+        prisma.team.findUnique({ where: { leaderDiscordId: ticket.requesterId } }),
+        prisma.teamMember.findUnique({ where: { discordId: ticket.requesterId } }),
+      ]);
+      if (duplicate) failureReason = `A team named **${ticket.teamName}** already exists.`;
+      else if (existingLeaderTeam) failureReason = "The requester already leads another team.";
+      else if (existingMembership) failureReason = "The requester is already a member of another team.";
+    }
+
+    let createdTeam: Awaited<ReturnType<typeof TeamService.createTeam>> | null = null;
+    if (!failureReason) {
+      try {
+        createdTeam = await TeamService.createTeam({
+          guild,
+          teamName: ticket.teamName!,
+          color: pickRandomColor(),
+          leaderDiscordId: ticket.requesterId,
+          leaderMcUsername: ticket.mcUsername,
+          createdBy: interaction.user.id,
+        });
+      } catch (err) {
+        logger.error("Automatic team creation from ticket approval failed", { err, ticketId });
+        failureReason = "Something went wrong creating the Discord resources (role/category/channels).";
+      }
+    }
+
+    if (createdTeam) {
+      await interaction.update({
+        embeds: [
+          baseEmbed()
+            .setTitle("✅ Team Created")
+            .setDescription(
+              `**${createdTeam.name}** was created automatically for <@${ticket.requesterId}>.\n\n` +
+                `<#${createdTeam.textChannelId}> • <#${createdTeam.voiceChannelId}> • <@&${createdTeam.roleId}>`,
+            ),
+        ],
+        components: [],
+      });
+      await AuditLogService.log(guild, AuditLogService.teamCreated(createdTeam.name, `<@${ticket.requesterId}>`, createdTeam.color));
+      logger.info("Ticket resolved with automatic team creation", { ticketId, teamId: createdTeam.id });
+      return;
+    }
+
+    // --- Fallback: auto-creation wasn't possible, so grant manual `/team create` permission instead. ---
+    await prisma.teamCreatePermission.upsert({
+      where: { discordId: ticket.requesterId },
+      create: { discordId: ticket.requesterId, grantedBy: interaction.user.id },
+      update: { grantedBy: interaction.user.id, grantedAt: new Date(), used: false, expiresAt: null },
+    });
 
     await interaction.update({
       embeds: [
         baseEmbed()
-          .setTitle(approve ? "✅ Team Creation Permission Granted" : "❌ Team Creation Request Rejected")
+          .setTitle("⚠️ Approved — Manual Creation Needed")
           .setDescription(
-            approve
-              ? `<@${ticket.requesterId}> can now create their team using \`/team create\`.`
-              : `<@${ticket.requesterId}>'s request was rejected.`,
+            `${failureReason}\n\n<@${ticket.requesterId}> has been granted permission to run \`/team create\` themselves to finish setting up their team.`,
           ),
       ],
       components: [],
     });
 
-    await AuditLogService.log(
-      interaction.guild!,
-      AuditLogService.permissionDecision(`<@${ticket.requesterId}>`, approve, `<@${interaction.user.id}>`),
-    );
-
-    logger.info("Ticket resolved", { ticketId, approve });
+    await AuditLogService.log(guild, AuditLogService.permissionDecision(`<@${ticket.requesterId}>`, true, `<@${interaction.user.id}>`));
+    logger.info("Ticket resolved, fell back to manual creation permission", { ticketId, failureReason });
   }
 
   static async closeTicket(interaction: ChatInputCommandInteraction): Promise<void> {

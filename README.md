@@ -90,12 +90,15 @@ Run these once, in order, as a server admin:
 /setup roles admin_role:@Admin super_admin_role:@Owner
 /setup logs channel:#team-logs
 /setup ticket panel_channel:#create-a-team ticket_category:TEAM REQUESTS
+/setup leaderboard channel:#leaderboard
 /setup check
 ```
 
 `/setup check` confirms the bot has all required Discord permissions in the server.
 
 This posts the **🎫 Create Team Request** panel in the channel you chose. From here, the whole flow is self-serve for players.
+
+`/setup leaderboard` posts a single auto-updating **🏆 Team Leaderboard** embed in the channel you choose (see §9a) and keeps it current from then on — no need to re-run any command.
 
 ---
 
@@ -159,17 +162,38 @@ Speak
 ### Admin commands
 | Command | Description |
 |---|---|
-| `/team points add \| remove \| set` | Modify a team's points (logged to audit channel). Points never go below 0. |
-| `/team delete team:…` | Deletes team + all its Discord resources, with a confirm button. |
-| `/team rename team:… new_name:…` | Renames team, role, category, and both channels. |
-| `/team color team:… color:…` | Updates the team role's color. |
+| `/team points add \| remove \| set` | Modify a team's points (logged to audit channel). Points never go below 0. Auto-refreshes the leaderboard channel. |
+| `/team delete team:…` | Deletes team + all its Discord resources, with a confirm button. Auto-refreshes the leaderboard channel. |
+| `/team ban team:… reason:…` | Locks the team's text/voice channels (no send/connect/speak for their role) and pulls them off the leaderboard. Reversible. |
+| `/team unban team:…` | Restores channel access and puts the team back on the leaderboard. |
+| `/team rename team:… new_name:…` | Renames team, role, category, and both channels. Auto-refreshes the leaderboard channel. |
+| `/team color team:… color:…` | Updates the team role's color. Accepts HEX (`#00FF00`) **or** a common color name (`red`, `sky blue`, `teal`, …). |
 | `/team repair team:…` | Recreates any manually-deleted role/category/channels and re-syncs the DB. |
 | `/team username new_username:… user:@…` | Update another member's Minecraft username. |
-| `/setup roles \| logs \| ticket \| check` | Server configuration (see §6). |
+| `/setup roles \| logs \| ticket \| leaderboard \| leaderboard-off \| check` | Server configuration (see §6, §9a). |
 
 Admin-gated commands check `Administrator` permission **or** the configured admin/super-admin role — enforced server-side in every handler, never just hidden in the UI (see §12).
 
 ---
+
+## 9a. Auto-Updating Team Leaderboard
+
+`/setup leaderboard channel:#your-channel` turns on a single self-maintaining leaderboard message:
+
+- **One message, always edited in place.** The bot never spams a new message per update — it edits the same embed. If that message is deleted manually, the next refresh (any point change, or the next bot restart) recreates it automatically.
+- **Top 10 teams, highest points first.** Fewer than 10 teams? Only the teams that exist are shown.
+- **Consistent tie handling.** Teams tied on points share the same rank (competition/"1224" ranking — e.g. two teams tied for 1st means the next team is 3rd, not 2nd). `/team leaderboard` uses the exact same ranking logic (`src/utils/ranking.ts`), so ranks never disagree between the two surfaces.
+- **Automatic refresh, no spam.** Every point add/remove/set, team creation, deletion, and rename triggers a refresh after the database write succeeds. Rapid-fire changes are coalesced (`src/services/LeaderboardService.ts`) so a burst of updates only produces one Discord API edit at a time instead of one per change.
+- **Survives restarts.** The leaderboard channel ID and message ID are stored on `GuildConfig` (`leaderboardChannelId` / `leaderboardMessageId`), and the bot re-syncs the message once on startup.
+- **Safe by default.** No leaderboard channel configured → nothing is posted. Deleted channel, deleted message, or missing permissions are all caught and logged rather than crashing a command.
+- **Turn it off** with `/setup leaderboard-off` — this stops maintaining the message but doesn't delete the old one.
+
+## 9b. Ticket → Automatic Team Creation
+
+`/ticket create` (or the panel button) now asks for **both** a desired team name and the player's Minecraft username. When an admin clicks **Approve** on the ticket:
+
+- If the name is still free and the requester isn't already leading/in a team, the bot **immediately creates the team**: role, category, text channel, and voice channel — same as `/team create` — and assigns the role to the requester as leader. A random starter color is picked automatically; change it anytime with `/team color`.
+- If something's blocking automatic creation (name taken in the meantime, requester already in a team, or a Discord API error), the ticket falls back to the old behavior: the requester is granted permission to run `/team create` manually, and the admin is told exactly why.
 
 ## 10. Ticket → Team Creation Flow
 
@@ -219,6 +243,7 @@ Nothing is held in memory. On restart:
 - Pending invites are still valid (expiry is checked against `expiresAt` on each interaction, not a timer).
 - Buttons use static `customId` patterns (e.g. `invite_accept_<id>`) so they keep working after a restart — discord.js doesn't need an in-memory collector for these.
 - If Discord resources are deleted manually outside the bot, `/team repair` re-syncs them.
+- The leaderboard channel/message IDs live on `GuildConfig`, and the bot resyncs the leaderboard message once on every startup, recreating it if it was deleted while offline.
 
 ---
 

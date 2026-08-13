@@ -1,6 +1,7 @@
 import { Events, Client } from "discord.js";
 import { logger } from "../utils/logger";
 import { InviteService } from "../services/InviteService";
+import { LeaderboardService } from "../services/LeaderboardService";
 import { deployCommands } from "../deploy-commands";
 
 export const name = Events.ClientReady;
@@ -16,4 +17,11 @@ export async function execute(client: Client): Promise<void> {
   setInterval(() => {
     InviteService.expireStaleInvites().catch((err) => logger.error("Invite sweep failed", { err }));
   }, 15 * 60 * 1000);
+
+  // Resync the leaderboard message on restart (single-guild bot — see README §11) in case
+  // points changed, or the message/channel was deleted, while the bot was offline.
+  const guild = client.guilds.cache.first();
+  if (guild) {
+    LeaderboardService.refresh(guild).catch((err) => logger.error("Startup leaderboard refresh failed", { err }));
+  }
 }

@@ -4,6 +4,8 @@ import { errorEmbed, successEmbed } from "../../utils/embeds";
 import { isAdmin } from "../../permissions/checks";
 import { PointService, PointAction } from "../../services/PointService";
 import { AuditLogService } from "../../services/AuditLogService";
+import { LeaderboardService } from "../../services/LeaderboardService";
+import { logger } from "../../utils/logger";
 
 async function run(interaction: ChatInputCommandInteraction, action: PointAction): Promise<void> {
   const member = await interaction.guild!.members.fetch(interaction.user.id);
@@ -29,6 +31,9 @@ async function run(interaction: ChatInputCommandInteraction, action: PointAction
     await interaction.reply({
       embeds: [successEmbed("Points Updated", `**${team.name}** now has **${updated.points}** points.`)],
     });
+
+    // Fire-and-forget: keep the auto leaderboard channel in sync without blocking the reply.
+    LeaderboardService.refresh(interaction.guild!).catch((err) => logger.error("Leaderboard refresh failed after points update", { err }));
 
     await AuditLogService.log(
       interaction.guild!,

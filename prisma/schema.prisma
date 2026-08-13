@@ -12,7 +12,7 @@ datasource db {
 
 // NOTE: SQLite does not support native enums, so these are plain Strings.
 // Allowed values are enforced in application code (see src/services/*):
-//   TeamStatus:   ACTIVE | DELETED
+//   TeamStatus:   ACTIVE | BANNED | DELETED
 //   TeamRole:     LEADER | MEMBER
 //   InviteStatus: PENDING | ACCEPTED | DECLINED | EXPIRED | CANCELLED
 //   TicketStatus: PENDING | APPROVED | REJECTED | CLOSED
@@ -30,6 +30,9 @@ model Team {
   voiceChannelId      String
   points              Int      @default(0)
   status              String   @default("ACTIVE")
+  bannedReason        String?
+  bannedBy            String?
+  bannedAt            DateTime?
   createdBy           String
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -98,6 +101,7 @@ model Ticket {
   id              String       @id @default(cuid())
   channelId       String       @unique
   requesterId     String
+  teamName        String?      // desired team name, captured at request time so approval can auto-create the team
   mcUsername      String
   status          String       @default("PENDING")
   handledBy       String?
@@ -114,6 +118,8 @@ model GuildConfig {
   teamLogChannelId      String?
   ticketCategoryId      String?
   ticketPanelChannelId  String?
+  leaderboardChannelId  String?  // channel where the auto-updating team leaderboard embed lives
+  leaderboardMessageId  String?  // the single message the bot edits in place (recreated if deleted)
   maxTeamMembers        Int      @default(20)
   inviteExpiryHours     Int      @default(24)
   updatedAt             DateTime @updatedAt

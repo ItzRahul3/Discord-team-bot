@@ -36,18 +36,26 @@ export async function handleInfo(interaction: ChatInputCommandInteraction): Prom
 
   const rank = await PointService.getRank(team.id);
   const memberList = team.members.map((m) => `<@${m.discordId}> — ${m.mcUsername}`).join("\n") || "None";
+  const isBanned = team.status === "BANNED";
 
   const embed = baseEmbed()
     .setColor(parseInt(team.color.replace("#", ""), 16))
-    .setTitle(`🏆 ${team.name.toUpperCase()}`)
+    .setTitle(`🏆 ${team.name.toUpperCase()}${isBanned ? " 🚫 BANNED" : ""}`)
     .addFields(
       { name: "Leader", value: `<@${team.leaderDiscordId}>`, inline: true },
       { name: "Minecraft Username", value: team.leaderMcUsername, inline: true },
       { name: "Points", value: String(team.points), inline: true },
-      { name: "Rank", value: `#${rank}`, inline: true },
+      { name: "Rank", value: rank === -1 ? "Not ranked (banned)" : `#${rank}`, inline: true },
       { name: "Members", value: memberList },
       { name: "Created", value: `<t:${Math.floor(team.createdAt.getTime() / 1000)}:D>` },
     );
+
+  if (isBanned) {
+    embed.addFields({
+      name: "🚫 Ban Details",
+      value: `Reason: ${team.bannedReason ?? "No reason given"}\nBy: ${team.bannedBy ? `<@${team.bannedBy}>` : "Unknown"}`,
+    });
+  }
 
   await interaction.reply({ embeds: [embed] });
 }

@@ -2,7 +2,7 @@ import { ChatInputCommandInteraction } from "discord.js";
 import { prisma } from "../../database/client";
 import { errorEmbed, successEmbed } from "../../utils/embeds";
 import { isAdmin } from "../../permissions/checks";
-import { isValidHexColor } from "../../utils/validation";
+import { resolveColor } from "../../utils/validation";
 import { TeamService } from "../../services/TeamService";
 
 export async function handleColor(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -13,10 +13,14 @@ export async function handleColor(interaction: ChatInputCommandInteraction): Pro
   }
 
   const teamName = interaction.options.getString("team", true);
-  const color = interaction.options.getString("color", true).trim();
+  const colorInput = interaction.options.getString("color", true).trim();
 
-  if (!isValidHexColor(color)) {
-    await interaction.reply({ embeds: [errorEmbed("Invalid Color", "Please use a valid HEX color, e.g. `#00FF00`.")], ephemeral: true });
+  const color = resolveColor(colorInput);
+  if (!color) {
+    await interaction.reply({
+      embeds: [errorEmbed("Invalid Color", "Use a HEX color like `#00FF00`, or a common color name like `red`, `blue`, `teal`.")],
+      ephemeral: true,
+    });
     return;
   }
 

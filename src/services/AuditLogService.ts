@@ -68,6 +68,18 @@ export class AuditLogService {
       );
   }
 
+  static teamBanned(teamName: string, adminTag: string, reason: string) {
+    return baseEmbed()
+      .setTitle("🚫 Team Banned")
+      .addFields({ name: "Team", value: teamName, inline: true }, { name: "Admin", value: adminTag, inline: true }, { name: "Reason", value: reason });
+  }
+
+  static teamUnbanned(teamName: string, adminTag: string) {
+    return baseEmbed()
+      .setTitle("✅ Team Unbanned")
+      .addFields({ name: "Team", value: teamName, inline: true }, { name: "Admin", value: adminTag, inline: true });
+  }
+
   static leadershipTransferred(teamName: string, oldLeaderTag: string, newLeaderTag: string) {
     return baseEmbed()
       .setTitle("👑 Leadership Transferred")

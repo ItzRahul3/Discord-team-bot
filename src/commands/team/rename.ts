@@ -4,6 +4,8 @@ import { errorEmbed, successEmbed } from "../../utils/embeds";
 import { isAdmin } from "../../permissions/checks";
 import { isValidTeamName } from "../../utils/validation";
 import { TeamService } from "../../services/TeamService";
+import { LeaderboardService } from "../../services/LeaderboardService";
+import { logger } from "../../utils/logger";
 
 export async function handleRename(interaction: ChatInputCommandInteraction): Promise<void> {
   const member = await interaction.guild!.members.fetch(interaction.user.id);
@@ -36,4 +38,6 @@ export async function handleRename(interaction: ChatInputCommandInteraction): Pr
   await interaction.deferReply();
   await TeamService.renameTeam(interaction.guild!, team.id, newName);
   await interaction.editReply({ embeds: [successEmbed("Team Renamed", `**${team.name}** is now **${newName}**.`)] });
+
+  LeaderboardService.refresh(interaction.guild!).catch((err) => logger.error("Leaderboard refresh failed after team rename", { err }));
 }
